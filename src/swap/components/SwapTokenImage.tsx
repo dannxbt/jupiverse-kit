@@ -4,6 +4,19 @@ import { Token } from "../utils/interfaces";
 
 import { Coins } from "lucide-react";
 
+function safeHttpUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 const SwapTokenImage = ({ token }: { token: Token }) => {
   const [imgError, setImgError] = useState(false);
 
@@ -11,13 +24,15 @@ const SwapTokenImage = ({ token }: { token: Token }) => {
     setImgError(false);
   }, [token.logoURI]);
 
-  if (!token.logoURI || imgError) {
+  const logoURI = safeHttpUrl(token.logoURI);
+
+  if (!logoURI || imgError) {
     return <Coins className="h-4 w-4 text-muted-foreground" />;
   }
 
   return (
     <img
-      src={token.logoURI}
+      src={logoURI}
       alt={token.symbol}
       className="w-full h-full object-cover"
       onError={() => setImgError(true)}

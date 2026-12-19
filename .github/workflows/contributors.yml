@@ -3,18 +3,15 @@ name: Generate Contributors Images
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
   update-contributors:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # This is the important line
-      pull-requests: write # Optional, if you want it to create PRs
+      contents: write
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 

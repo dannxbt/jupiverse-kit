@@ -21,7 +21,7 @@ interface SwapProps {
 }
 
 const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) => {
-  const { tokens } = useTokens();
+  const { tokens } = useTokens({ apiKey });
   const { connected } = useWallet();
   const {
     tokenFrom,
@@ -59,11 +59,17 @@ const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) =>
     if (tokenFrom || tokenTo) return;
 
     // Check if we have persisted tokens in localStorage
-    const persistedState = localStorage.getItem("swap-storage");
-    if (persistedState) {
-      const { state } = JSON.parse(persistedState);
-      // Skip if we have persisted tokens
-      if (state.tokenFrom || state.tokenTo) return;
+    try {
+      const persistedState = localStorage.getItem("swap-storage");
+      if (persistedState) {
+        const parsed = JSON.parse(persistedState) as {
+          state?: { tokenFrom?: unknown; tokenTo?: unknown };
+        };
+        // Skip if we have persisted tokens
+        if (parsed.state?.tokenFrom || parsed.state?.tokenTo) return;
+      }
+    } catch {
+      // Ignore corrupt persisted swap state
     }
 
     // Set default tokens only if no tokens are selected or persisted
@@ -270,11 +276,13 @@ const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) =>
           open={isFromDialogOpen}
           onClose={() => setIsFromDialogOpen(false)}
           onSelect={setTokenFrom}
+          apiKey={apiKey}
         />
         <SwapTokenDialog
           open={isToDialogOpen}
           onClose={() => setIsToDialogOpen(false)}
           onSelect={setTokenTo}
+          apiKey={apiKey}
         />
       </div>
     </>

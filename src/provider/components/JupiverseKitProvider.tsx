@@ -11,6 +11,19 @@ import { useAllWallets } from "../hooks/useAllWallets";
 
 import { toast } from "sonner";
 
+function safeHttpUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function JupiverseKitProvider({
   children,
   autoConnect = true,
@@ -86,22 +99,27 @@ export function JupiverseKitProvider({
                   },
                 }
               ),
-            onNotInstalled: (props) =>
-              toast.error(
+            onNotInstalled: (props) => {
+              const walletUrl = safeHttpUrl(props.metadata.url);
+              return toast.error(
                 <div className="flex flex-col bg-red-100 w-full p-4 rounded-lg">
                   <span className="font-semibold">
                     {props.walletName} Wallet is not installed
                   </span>
                   <span>
                     {`Please go to the provider`}{" "}
-                    <a
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline font-bold"
-                      href={props.metadata.url}
-                    >
-                      {`website`}
-                    </a>{" "}
+                    {walletUrl ? (
+                      <a
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline font-bold"
+                        href={walletUrl}
+                      >
+                        {`website`}
+                      </a>
+                    ) : (
+                      "website"
+                    )}{" "}
                     {`to download.`}
                   </span>
                 </div>,
@@ -111,7 +129,8 @@ export function JupiverseKitProvider({
                     margin: 0,
                   },
                 }
-              ),
+              );
+            },
           },
           theme,
           lang,
