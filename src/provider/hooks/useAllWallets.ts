@@ -7,11 +7,22 @@ import {
 import * as AllWalletAdapters from "@solana/wallet-adapter-wallets";
 import { WalletAdapterWithMutableSupportedTransactionVersions } from "../utils/types";
 import { IUnifiedWalletProvider } from "../utils/interfaces";
+import { IUnifiedEnv } from "../utils/types";
 import { useWrappedReownAdapter } from "@jup-ag/jup-mobile-adapter";
+
+function walletConnectNetwork(
+  env: IUnifiedEnv | undefined
+): WalletAdapterNetwork.Mainnet | WalletAdapterNetwork.Devnet {
+  if (env === "devnet" || env === "testnet") {
+    return WalletAdapterNetwork.Devnet;
+  }
+  return WalletAdapterNetwork.Mainnet;
+}
 
 export const useAllWallets = (
   metadata: IUnifiedWalletProvider["metadata"],
-  walletConnectProjectId: string
+  walletConnectProjectId: string,
+  env: IUnifiedEnv = "mainnet-beta"
 ) => {
   const { reownAdapter, jupiterAdapter } = useWrappedReownAdapter({
     appKitOptions: {
@@ -51,7 +62,7 @@ export const useAllWallets = (
       (() => {
         const adapter: WalletAdapterWithMutableSupportedTransactionVersions<BaseSignerWalletAdapter> =
           new WalletConnectWalletAdapter({
-            network: WalletAdapterNetwork.Mainnet,
+            network: walletConnectNetwork(env),
             options: {
               relayUrl: "wss://relay.walletconnect.com",
               projectId: walletConnectProjectId,
@@ -76,5 +87,5 @@ export const useAllWallets = (
       reownAdapter,
       jupiterAdapter,
     ].filter((item) => item && item.name && item.icon);
-  }, [metadata, walletConnectProjectId, reownAdapter, jupiterAdapter]);
+  }, [metadata, walletConnectProjectId, reownAdapter, jupiterAdapter, env]);
 };

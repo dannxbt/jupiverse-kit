@@ -1,0 +1,102 @@
+import {
+  AddressLookupTableAccount,
+  Connection,
+  PublicKey,
+  VersionedTransaction,
+} from "@solana/web3.js";
+import { isBase64 } from "./validation";
+
+const JUPITER_V6_PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+
+const ALLOWED_SWAP_PROGRAM_IDS = new Set([
+  "ComputeBudget111111111111111111111111111111",
+  "11111111111111111111111111111111",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+  "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+  JUPITER_V6_PROGRAM_ID,
+]);
+
+export function deserializeSwapTransaction(
+  swapTransaction: unknown
+): VersionedTransaction {
+  if (!isBase64(swapTransaction)) {
+    throw new Error("Swap transaction is invalid");
+  }
+
+  try {
+    const bytes = Buffer.from(swapTransaction, "base64");
+    return VersionedTransaction.deserialize(bytes);
+  } catch {
+    throw new Error("Swap transaction could not be decoded");
+  }
+}
+
+async function resolveAddressLookupTables(
+  connection: Connection,
+  transaction: VersionedTransaction
+): Promise<AddressLookupTableAccount[]> {
+  const lookups = transaction.message.addressTableLookups;
+  if (lookups.length === 0) {
+    return [];
+  }
+
+  const tables = await Promise.all(
+    lookups.map(async (lookup) => {
+      const result = await connection.getAddressLookupTable(lookup.accountKey);
+      if (!result.value) {
+        throw new Error("Swap transaction lookup table is unavailable");
+      }
+      return result.value;
+    })
+  );
+
+  return tables;
+}
+
+export async function assertSafeSwapTransaction(
+  connection: Connection,
+  transaction: VersionedTransaction,
+  userPublicKey: PublicKey
+): Promise<void> {
+  const lookupTables = await resolveAddressLookupTables(connection, transaction);
+  const accountKeys = transaction.message.getAccountKeys({
+    addressLookupTableAccounts: lookupTables,
+  });
+
+  const feePayer = accountKeys.get(0);
+  if (!feePayer || !feePayer.equals(userPublicKey)) {
+    throw new Error("Swap transaction fee payer does not match the connected wallet");
+  }
+
+  if (transaction.message.header.numRequiredSignatures !== 1) {
+    throw new Error("Swap transaction requires unexpected signers");
+  }
+
+  const programs = new Set<string>();
+  for (const instruction of transaction.message.compiledInstructions) {
+    const programId = accountKeys.get(instruction.programIdIndex);
+    if (!programId) {
+      throw new Error("Swap transaction contains an unresolved program");
+    }
+    const programId58 = programId.toBase58();
+    if (!ALLOWED_SWAP_PROGRAM_IDS.has(programId58)) {
+      throw new Error("Swap transaction contains an unexpected program");
+    }
+    programs.add(programId58);
+  }
+
+  if (!programs.has(JUPITER_V6_PROGRAM_ID)) {
+    throw new Error("Swap transaction is missing the Jupiter program");
+  }
+
+  const simulation = await connection.simulateTransaction(transaction, {
+    sigVerify: false,
+    commitment: "confirmed",
+  });
+  if (simulation.value.err) {
+    throw new Error("Swap simulation failed");
+  }
+}

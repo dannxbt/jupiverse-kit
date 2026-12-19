@@ -20,8 +20,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       metadata={{
         name: "Jupiverse Kit",
         description: "Jupiverse Kit",
-        url: "https://jupiversekit.vercel.app",
-        iconUrls: ["https://jupiversekit.vercel.app/favicon.ico"],
+        url: "https://www.jupiversekit.xyz",
+        iconUrls: ["https://www.jupiversekit.xyz/favicon.ico"],
       }}
     >
       {children}

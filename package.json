@@ -1,6 +1,6 @@
 {
   "name": "jupiverse-kit",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Jupiverse Kit is the ultimate ready-to-use React components library powered by Jupiter's APIs for building onchain applications on Solana effortlessly.",
   "repository": "https://github.com/dannweeeee/jupiverse-kit.git",
   "type": "module",

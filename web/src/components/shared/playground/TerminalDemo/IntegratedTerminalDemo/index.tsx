@@ -4,7 +4,10 @@ import { toast } from "sonner";
 export default function IntegratedTerminalDemo() {
   return (
       <IntegratedTerminal
-        rpcUrl={process.env.NEXT_PUBLIC_RPC_URL}
+        rpcUrl={
+          process.env.NEXT_PUBLIC_RPC_URL ||
+          "https://api.mainnet-beta.solana.com"
+        }
         onSuccess={({ txid }) => {
           toast.success("Swap successful: " + txid);
         }}

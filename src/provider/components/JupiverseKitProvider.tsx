@@ -11,18 +11,9 @@ import { useAllWallets } from "../hooks/useAllWallets";
 
 import { toast } from "sonner";
 
-function safeHttpUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
+import { safeHttpUrl } from "../../utils/safeHttpUrl";
+
+const DEFAULT_APP_URL = "https://www.jupiversekit.xyz";
 
 export function JupiverseKitProvider({
   children,
@@ -33,29 +24,33 @@ export function JupiverseKitProvider({
   metadata = {
     name: "Jupiverse Kit Unified Wallet",
     description: "Jupiverse Kit Unified Wallet",
-    url: "https://jupiversekit.vercel.app",
-    iconUrls: ["https://jupiversekit.vercel.app/favicon.ico"],
+    url: DEFAULT_APP_URL,
+    iconUrls: [`${DEFAULT_APP_URL}/favicon.ico`],
   },
   theme = "light",
   lang = "en",
   wallets: customWallets,
 }: IUnifiedWalletProvider) {
-  const defaultWallets = useAllWallets(metadata, walletConnectProjectId);
+  const safeMetadata = {
+    name: metadata.name,
+    description: metadata.description,
+    url: safeHttpUrl(metadata.url) ?? DEFAULT_APP_URL,
+    iconUrls: (metadata.iconUrls ?? [])
+      .map((iconUrl) => safeHttpUrl(iconUrl))
+      .filter((iconUrl): iconUrl is string => Boolean(iconUrl)),
+  };
+  const defaultWallets = useAllWallets(safeMetadata, walletConnectProjectId, env);
   const wallets = customWallets || defaultWallets;
+  const safeEndpoint = safeHttpUrl(endpoint) ?? "";
 
   return (
-    <ConnectionProvider endpoint={endpoint}>
+    <ConnectionProvider endpoint={safeEndpoint}>
       <UnifiedWalletProvider
         wallets={wallets}
         config={{
           autoConnect,
           env,
-          metadata: {
-            name: metadata.name,
-            description: metadata.description,
-            url: metadata.url,
-            iconUrls: metadata.iconUrls,
-          },
+          metadata: safeMetadata,
           notificationCallback: {
             onConnect: (props) =>
               toast.success(

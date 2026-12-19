@@ -4,13 +4,28 @@ import {
   Connection,
   LAMPORTS_PER_SOL,
   PublicKey,
-  VersionedTransaction,
 } from "@solana/web3.js";
 import { Token, QuoteResponse, SwapResponse } from "../utils/interfaces";
+import { assertSafeRpcUrl } from "../../utils/safeHttpUrl";
+import {
+  fromBaseUnits,
+  isTxSignature,
+  isValidDecimals,
+  jupiterHeaders,
+  parseMint,
+  slippagePercentToBps,
+  toBaseUnits,
+  validateQuoteResponse,
+  WSOL_MINT,
+} from "../utils/validation";
+import {
+  assertSafeSwapTransaction,
+  deserializeSwapTransaction,
+} from "../utils/transaction";
 
 // Minimum SOL to keep for gas fees (0.01 SOL)
 const MIN_SOL_FOR_GAS = 0.01 * LAMPORTS_PER_SOL;
-const WSOL_MINT = "So11111111111111111111111111111111111111112";
+const REFERRAL_PROGRAM_ID = "REFER4ZgmyYx9c6He5XfaTMiGfdLwRnkV4RPp9t9iF3";
 
 interface UseSwapProps {
   rpcUrl: string;
@@ -29,44 +44,74 @@ export const useSwap = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Initialize connection with provided RPC URL
-  const connection = useMemo(() => new Connection(rpcUrl), [rpcUrl]);
+  const connection = useMemo(
+    () => new Connection(assertSafeRpcUrl(rpcUrl)),
+    [rpcUrl]
+  );
 
-  // Get quote for swap
   const getQuote = useCallback(
     async (
       inputToken: Token,
       outputToken: Token,
-      amount: number,
+      amount: number | string,
       slippageBps: number = 300
     ) => {
       try {
         setLoading(true);
         setError(null);
 
+        const inputMint = parseMint(inputToken.address, "input mint").toBase58();
+        const outputMint = parseMint(
+          outputToken.address,
+          "output mint"
+        ).toBase58();
+        if (!isValidDecimals(inputToken.decimals)) {
+          throw new Error("Invalid input token decimals");
+        }
+        if (
+          !Number.isInteger(slippageBps) ||
+          slippageBps < 0 ||
+          slippageBps > 10000
+        ) {
+          throw new Error("Invalid slippage");
+        }
+
+        const amountInBaseUnits = toBaseUnits(amount, inputToken.decimals);
         const url = new URL("https://api.jup.ag/swap/v1/quote");
-        url.searchParams.append("inputMint", inputToken.address);
-        url.searchParams.append("outputMint", outputToken.address);
-        url.searchParams.append(
-          "amount",
-          (amount * Math.pow(10, inputToken.decimals)).toString()
-        );
+        url.searchParams.append("inputMint", inputMint);
+        url.searchParams.append("outputMint", outputMint);
+        url.searchParams.append("amount", amountInBaseUnits);
         url.searchParams.append("slippageBps", slippageBps.toString());
         url.searchParams.append("restrictIntermediateTokens", "true");
 
-        // Add platform fee if provided
         if (platformFeeBps) {
+          if (
+            !Number.isInteger(platformFeeBps) ||
+            platformFeeBps < 0 ||
+            platformFeeBps > 10000
+          ) {
+            throw new Error("Invalid platform fee");
+          }
           url.searchParams.append("platformFeeBps", platformFeeBps.toString());
         }
 
-        const response = await fetch(url.toString());
-        const data = await response.json();
+        const response = await fetch(url.toString(), {
+          headers: jupiterHeaders(apiKey),
+        });
+        const data = (await response.json()) as QuoteResponse & {
+          error?: string;
+        };
 
         if (!response.ok) {
           throw new Error(data.error || "Failed to get quote");
         }
 
-        return data as QuoteResponse;
+        return validateQuoteResponse(data, {
+          inputMint,
+          outputMint,
+          amount: amountInBaseUnits,
+          slippageBps,
+        });
       } catch (err) {
         const errorMessage =
           err instanceof Error ? err.message : "Failed to get quote";
@@ -76,10 +121,9 @@ export const useSwap = ({
         setLoading(false);
       }
     },
-    [platformFeeBps]
+    [apiKey, platformFeeBps]
   );
 
-  // Execute swap
   const executeSwap = useCallback(
     async (quoteResponse: QuoteResponse) => {
       if (!publicKey || !signTransaction) {
@@ -91,39 +135,45 @@ export const useSwap = ({
         setLoading(true);
         setError(null);
 
+        const validatedQuote = validateQuoteResponse(quoteResponse, {
+          inputMint: parseMint(quoteResponse.inputMint, "input mint").toBase58(),
+          outputMint: parseMint(
+            quoteResponse.outputMint,
+            "output mint"
+          ).toBase58(),
+          amount: quoteResponse.inAmount,
+          slippageBps: quoteResponse.slippageBps,
+        });
+
         let feeAccount;
         if (referralKey) {
-          // Calculate fee account address
           const [feeAccountAddress] = await PublicKey.findProgramAddressSync(
             [
               Buffer.from("referral_ata"),
-              new PublicKey(referralKey).toBuffer(),
-              new PublicKey(quoteResponse.inputMint).toBuffer(),
+              parseMint(referralKey, "referral key").toBuffer(),
+              parseMint(validatedQuote.inputMint, "input mint").toBuffer(),
             ],
-            new PublicKey("REFER4ZgmyYx9c6He5XfaTMiGfdLwRnkV4RPp9t9iF3")
+            new PublicKey(REFERRAL_PROGRAM_ID)
           );
           feeAccount = feeAccountAddress.toString();
         }
 
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
+          ...jupiterHeaders(apiKey),
         };
-        
-        if (apiKey) {
-          headers["x-api-key"] = apiKey;
-        }
 
         const swapResponse = await fetch("https://api.jup.ag/swap/v1/swap", {
           method: "POST",
           headers,
           body: JSON.stringify({
-            quoteResponse,
+            quoteResponse: validatedQuote,
             userPublicKey: publicKey.toString(),
             wrapAndUnwrapSol: true,
             dynamicComputeUnitLimit: true,
             feeAccount,
             dynamicSlippage: {
-              maxBps: quoteResponse.slippageBps,
+              maxBps: validatedQuote.slippageBps,
             },
             prioritizationFeeLamports: {
               priorityLevelWithMaxLamports: {
@@ -138,33 +188,40 @@ export const useSwap = ({
           throw new Error("Failed to prepare swap transaction");
         }
 
-        const { swapTransaction } = (await swapResponse.json()) as SwapResponse;
-
-        // Deserialize the transaction
-        const swapTransactionBuf = Buffer.from(swapTransaction, "base64");
-        const transaction = VersionedTransaction.deserialize(
-          new Uint8Array(swapTransactionBuf.toJSON().data)
+        const swapPayload = (await swapResponse.json()) as SwapResponse;
+        const transaction = deserializeSwapTransaction(
+          swapPayload.swapTransaction
         );
 
-        // Sign the transaction
+        await assertSafeSwapTransaction(connection, transaction, publicKey);
+
         const signedTransaction = await signTransaction(transaction);
 
-        // Execute the transaction
         const rawTransaction = signedTransaction.serialize();
         const txid = await connection.sendRawTransaction(rawTransaction, {
-          skipPreflight: true,
+          skipPreflight: false,
           maxRetries: 2,
+          preflightCommitment: "confirmed",
         });
 
-        // Get the latest blockhash
-        const latestBlockhash = await connection.getLatestBlockhash();
+        if (!isTxSignature(txid)) {
+          throw new Error("Swap returned an invalid transaction signature");
+        }
 
-        // Confirm transaction
-        await connection.confirmTransaction({
-          blockhash: latestBlockhash.blockhash,
-          lastValidBlockHeight: latestBlockhash.lastValidBlockHeight,
-          signature: txid,
-        });
+        const confirmation = await connection.confirmTransaction(
+          {
+            blockhash: transaction.message.recentBlockhash,
+            lastValidBlockHeight:
+              swapPayload.lastValidBlockHeight ??
+              (await connection.getLatestBlockhash()).lastValidBlockHeight,
+            signature: txid,
+          },
+          "confirmed"
+        );
+
+        if (confirmation.value.err) {
+          throw new Error("Swap transaction failed to confirm");
+        }
 
         return txid;
       } catch (err) {
@@ -176,10 +233,9 @@ export const useSwap = ({
         setLoading(false);
       }
     },
-    [connection, publicKey, signTransaction, referralKey]
+    [apiKey, connection, publicKey, referralKey, signTransaction]
   );
 
-  // Calculate output amount based on input
   const calculateOutputAmount = useCallback(
     async (inputToken: Token, outputToken: Token, inputAmount: number) => {
       if (!inputAmount || inputAmount <= 0) return "0";
@@ -187,14 +243,10 @@ export const useSwap = ({
       try {
         const quote = await getQuote(inputToken, outputToken, inputAmount);
         if (!quote) return "0";
-
-        // Convert amount from base units to decimal
-        const outputAmount = (
-          parseInt(quote.outAmount) /
-          Math.pow(10, outputToken.decimals)
-        ).toString();
-
-        return outputAmount;
+        if (!isValidDecimals(outputToken.decimals)) {
+          throw new Error("Invalid output token decimals");
+        }
+        return fromBaseUnits(quote.outAmount, outputToken.decimals);
       } catch (err) {
         const errorMessage =
           err instanceof Error
@@ -208,12 +260,10 @@ export const useSwap = ({
     [getQuote]
   );
 
-  // Calculate max input amount accounting for gas fees if token is SOL
   const calculateMaxInput = useCallback(
     async (inputToken: Token, balance: number) => {
       if (!balance || balance <= 0) return 0;
 
-      // If input token is SOL, leave some for gas
       if (inputToken.address === WSOL_MINT) {
         const maxAmount = Math.max(
           0,
@@ -222,7 +272,6 @@ export const useSwap = ({
         return parseFloat(maxAmount.toFixed(inputToken.decimals));
       }
 
-      // For other tokens, use full balance
       return balance;
     },
     []
@@ -237,3 +286,5 @@ export const useSwap = ({
     error,
   };
 };
+
+export { slippagePercentToBps };

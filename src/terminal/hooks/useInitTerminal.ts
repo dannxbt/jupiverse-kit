@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { TerminalProps } from "../utils/interfaces";
 import { TransactionError } from "@solana/web3.js";
+import { assertSafeRpcUrl } from "../../utils/safeHttpUrl";
 
 export const useInitTerminal = ({
   displayMode,
@@ -34,10 +35,18 @@ export const useInitTerminal = ({
     initTimeoutRef.current = setTimeout(() => {
       if (!isInitializedRef.current) {
         isInitializedRef.current = true;
+        let safeEndpoint = endpoint;
+        try {
+          safeEndpoint = endpoint ? assertSafeRpcUrl(endpoint) : endpoint;
+        } catch (error) {
+          console.error("Invalid Jupiter Terminal RPC URL:", error);
+          isInitializedRef.current = false;
+          return;
+        }
         window.Jupiter.init({
           displayMode,
           integratedTargetId,
-          endpoint,
+          endpoint: safeEndpoint,
           formProps,
           containerClassName,
           containerStyles,
