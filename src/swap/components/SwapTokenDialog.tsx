@@ -14,10 +14,16 @@ interface SwapTokenDialogProps {
   open: boolean;
   onClose: () => void;
   onSelect: (token: Token) => void;
+  apiKey?: string;
 }
 
-const SwapTokenDialog = ({ open, onClose, onSelect }: SwapTokenDialogProps) => {
-  const { tokens, loading, error } = useTokens();
+const SwapTokenDialog = ({
+  open,
+  onClose,
+  onSelect,
+  apiKey,
+}: SwapTokenDialogProps) => {
+  const { tokens, loading, error } = useTokens({ apiKey });
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredTokens = tokens.filter((token: Token) => {

@@ -1,2 +1,23 @@
 packages:
   - "web"
+
+# only resolve versions published at least a week ago (in minutes), a compromised release is
+# usually caught and unpublished within days
+minimumReleaseAge: 10080
+
+auditConfig:
+  # Advisories of transitive dependencies that need a major bump upstream, checked as not
+  # reachable from the SDK or the web app. Drop an entry once upstream moves to the patched
+  # version.
+  ignoreGhsas:
+    # stream-json 1 (fixed in 3): @solana/web3.js > jayson only uses it in its server and
+    # stream utils. web3.js loads `jayson/lib/client/browser`, which does not import those
+    # utils. stream-json 3 is also ESM-only, so jayson cannot load it with require().
+    - GHSA-528h-pc64-c93x
+    - GHSA-hqr4-qq8f-hg3x
+    - GHSA-mjw6-4jj6-33hc
+    # zod 3 (fixed in 4.6.6): no 3.x patch was published. Wallet and AppKit packages still
+    # depend on zod 3, and a forced major bump would break that stack. The advisory is a
+    # memory DoS on unbounded array validation; this SDK and app do not parse untrusted
+    # oversized collections with zod.
+    - GHSA-mrhx-c7xc-m3w5
