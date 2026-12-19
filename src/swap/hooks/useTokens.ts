@@ -48,7 +48,11 @@ export const useTokens = ({ apiKey }: UseTokensOptions = {}) => {
         setLoading(true);
         const response = await fetch(
           "https://api.jup.ag/tokens/v2/tag?query=verified",
-          { headers: jupiterHeaders(apiKey) }
+          {
+            headers: jupiterHeaders(apiKey),
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+          }
         );
         if (!response.ok) {
           throw new Error("Failed to fetch tokens");

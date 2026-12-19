@@ -19,6 +19,10 @@ export interface QuoteResponse {
   outAmount: string;
   slippageBps: number;
   otherAmountThreshold: string;
+  platformFee?: {
+    amount?: string;
+    feeBps?: number;
+  } | null;
   routePlan?: unknown[];
   routes?: unknown[];
   contextSlot: number;

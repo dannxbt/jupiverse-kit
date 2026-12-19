@@ -8,6 +8,9 @@ import { isBase64 } from "./validation";
 
 // Public Solana program IDs used by Jupiter swaps. These are not credentials.
 const JUPITER_V6_PROGRAM_ID = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+const ADDRESS_LOOKUP_TABLE_PROGRAM_ID = new PublicKey(
+  "AddressLookupTab1e1111111111111111111111111"
+);
 
 const ALLOWED_SWAP_PROGRAM_IDS = new Set([
   "ComputeBudget111111111111111111111111111111", // Compute Budget
@@ -46,11 +49,18 @@ async function resolveAddressLookupTables(
 
   const tables = await Promise.all(
     lookups.map(async (lookup) => {
-      const result = await connection.getAddressLookupTable(lookup.accountKey);
-      if (!result.value) {
-        throw new Error("Swap transaction lookup table is unavailable");
+      const accountInfo = await connection.getAccountInfo(lookup.accountKey);
+      if (
+        !accountInfo ||
+        !accountInfo.owner.equals(ADDRESS_LOOKUP_TABLE_PROGRAM_ID)
+      ) {
+        throw new Error("Swap transaction lookup table is invalid");
       }
-      return result.value;
+
+      return new AddressLookupTableAccount({
+        key: lookup.accountKey,
+        state: AddressLookupTableAccount.deserialize(accountInfo.data),
+      });
     })
   );
 
@@ -99,5 +109,42 @@ export async function assertSafeSwapTransaction(
   });
   if (simulation.value.err) {
     throw new Error("Swap simulation failed");
+  }
+}
+
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) {
+    return false;
+  }
+
+  let diff = 0;
+  for (let i = 0; i < left.length; i += 1) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+
+export function assertSignedSwapTransaction(
+  unsignedTransaction: VersionedTransaction,
+  signedTransaction: VersionedTransaction
+): void {
+  if (
+    !bytesEqual(
+      unsignedTransaction.message.serialize(),
+      signedTransaction.message.serialize()
+    )
+  ) {
+    throw new Error(
+      "Signed swap transaction does not match the validated transaction"
+    );
+  }
+
+  const signature = signedTransaction.signatures[0];
+  if (
+    signedTransaction.signatures.length !== 1 ||
+    !signature ||
+    signature.every((byte) => byte === 0)
+  ) {
+    throw new Error("Swap transaction is missing the wallet signature");
   }
 }

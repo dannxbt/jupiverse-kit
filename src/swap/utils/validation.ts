@@ -157,11 +157,17 @@ export function sanitizeToken(token: Token | null | undefined): Token | null {
   };
 }
 
+const API_KEY = /^[\x21-\x7E]{1,256}$/;
+
 export function jupiterHeaders(apiKey?: string): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (apiKey) {
-    headers["x-api-key"] = apiKey;
+  if (!apiKey) {
+    return headers;
   }
+  if (!API_KEY.test(apiKey)) {
+    throw new Error("Invalid Jupiter API key");
+  }
+  headers["x-api-key"] = apiKey;
   return headers;
 }
 
@@ -172,8 +178,15 @@ export function validateQuoteResponse(
     outputMint: string;
     amount: string;
     slippageBps: number;
+    platformFeeBps?: number;
   }
 ): QuoteResponse {
+  const expectedFeeBps = expected.platformFeeBps ?? 0;
+  const actualFeeBps =
+    quote?.platformFee && typeof quote.platformFee.feeBps === "number"
+      ? quote.platformFee.feeBps
+      : 0;
+
   if (
     !quote ||
     quote.inputMint !== expected.inputMint ||
@@ -186,7 +199,11 @@ export function validateQuoteResponse(
     !Number.isInteger(quote.slippageBps) ||
     quote.slippageBps < 0 ||
     quote.slippageBps > 10000 ||
-    quote.slippageBps !== expected.slippageBps
+    quote.slippageBps !== expected.slippageBps ||
+    !Number.isInteger(expectedFeeBps) ||
+    expectedFeeBps < 0 ||
+    expectedFeeBps > 10000 ||
+    actualFeeBps !== expectedFeeBps
   ) {
     throw new Error("Quote response did not match the requested swap");
   }

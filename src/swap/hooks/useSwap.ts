@@ -20,6 +20,7 @@ import {
 } from "../utils/validation";
 import {
   assertSafeSwapTransaction,
+  assertSignedSwapTransaction,
   deserializeSwapTransaction,
 } from "../utils/transaction";
 
@@ -97,6 +98,8 @@ export const useSwap = ({
 
         const response = await fetch(url.toString(), {
           headers: jupiterHeaders(apiKey),
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
         });
         const data = (await response.json()) as QuoteResponse & {
           error?: string;
@@ -111,6 +114,7 @@ export const useSwap = ({
           outputMint,
           amount: amountInBaseUnits,
           slippageBps,
+          platformFeeBps: platformFeeBps || 0,
         });
       } catch (err) {
         const errorMessage =
@@ -143,6 +147,7 @@ export const useSwap = ({
           ).toBase58(),
           amount: quoteResponse.inAmount,
           slippageBps: quoteResponse.slippageBps,
+          platformFeeBps: platformFeeBps || 0,
         });
 
         let feeAccount;
@@ -166,6 +171,8 @@ export const useSwap = ({
         const swapResponse = await fetch("https://api.jup.ag/swap/v1/swap", {
           method: "POST",
           headers,
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
           body: JSON.stringify({
             quoteResponse: validatedQuote,
             userPublicKey: publicKey.toString(),
@@ -189,6 +196,17 @@ export const useSwap = ({
         }
 
         const swapPayload = (await swapResponse.json()) as SwapResponse;
+        const lastValidBlockHeight = swapPayload?.lastValidBlockHeight;
+        if (
+          !swapPayload ||
+          typeof swapPayload !== "object" ||
+          typeof lastValidBlockHeight !== "number" ||
+          !Number.isInteger(lastValidBlockHeight) ||
+          lastValidBlockHeight <= 0
+        ) {
+          throw new Error("Swap transaction is missing a valid block height");
+        }
+
         const transaction = deserializeSwapTransaction(
           swapPayload.swapTransaction
         );
@@ -196,6 +214,7 @@ export const useSwap = ({
         await assertSafeSwapTransaction(connection, transaction, publicKey);
 
         const signedTransaction = await signTransaction(transaction);
+        assertSignedSwapTransaction(transaction, signedTransaction);
 
         const rawTransaction = signedTransaction.serialize();
         const txid = await connection.sendRawTransaction(rawTransaction, {
@@ -211,9 +230,7 @@ export const useSwap = ({
         const confirmation = await connection.confirmTransaction(
           {
             blockhash: transaction.message.recentBlockhash,
-            lastValidBlockHeight:
-              swapPayload.lastValidBlockHeight ??
-              (await connection.getLatestBlockhash()).lastValidBlockHeight,
+            lastValidBlockHeight,
             signature: txid,
           },
           "confirmed"
@@ -233,7 +250,7 @@ export const useSwap = ({
         setLoading(false);
       }
     },
-    [apiKey, connection, publicKey, referralKey, signTransaction]
+    [apiKey, connection, platformFeeBps, publicKey, referralKey, signTransaction]
   );
 
   const calculateOutputAmount = useCallback(
