@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { ReactComponent as JupiterBrightLogo } from "../../assets/powered-by-jupiter/poweredbyjupiter-bright.svg";
 import { ReactComponent as JupiterDarkLogo } from "../../assets/powered-by-jupiter/poweredbyjupiter-dark.svg";
 import { ArrowDown, Loader2, WalletIcon } from "lucide-react";
@@ -12,6 +12,7 @@ import { useTokens } from "../hooks/useTokens";
 import { useSwapOperations } from "../hooks/useSwapOperations";
 import { useSwapStore } from "../store/useSwapStore";
 import { formatBalance } from "../helpers/formatBalance";
+import { WSOL_MINT } from "../utils/validation";
 
 interface SwapProps {
   rpcUrl: string;
@@ -26,6 +27,8 @@ const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) =>
   const {
     tokenFrom,
     tokenTo,
+    persistedTokenFromAddress,
+    persistedTokenToAddress,
     amountFrom,
     amountTo,
     slippage,
@@ -41,6 +44,17 @@ const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) =>
     setIsToDialogOpen,
     swapTokens,
   } = useSwapStore();
+  const [hasHydrated, setHasHydrated] = useState(
+    useSwapStore.persist.hasHydrated()
+  );
+
+  useEffect(() => {
+    const unsubscribe = useSwapStore.persist.onFinishHydration(() => {
+      setHasHydrated(true);
+    });
+    setHasHydrated(useSwapStore.persist.hasHydrated());
+    return unsubscribe;
+  }, []);
 
   const {
     calculateMaximumInput,
@@ -50,37 +64,71 @@ const Swap = ({ rpcUrl, referralKey, platformFeeBps = 0, apiKey }: SwapProps) =>
     toBalance,
   } = useSwapOperations({ rpcUrl, referralKey, platformFeeBps, apiKey });
 
-  // Initialize default tokens only if no tokens are selected or persisted
+  // Resolve persisted mint addresses against the verified token list.
   useEffect(() => {
-    // Skip if tokens haven't loaded yet
-    if (tokens.length === 0) return;
+    if (!hasHydrated || tokens.length === 0) return;
 
-    // Skip if we already have tokens selected
-    if (tokenFrom || tokenTo) return;
+    const resolveToken = (
+      current: typeof tokenFrom,
+      persistedAddress: string | null
+    ) => {
+      const address = current?.address ?? persistedAddress;
+      if (!address) return null;
+      return tokens.find((token) => token.address === address) ?? null;
+    };
 
-    // Check if we have persisted tokens in localStorage
-    try {
-      const persistedState = localStorage.getItem("swap-storage");
-      if (persistedState) {
-        const parsed = JSON.parse(persistedState) as {
-          state?: { tokenFrom?: unknown; tokenTo?: unknown };
-        };
-        // Skip if we have persisted tokens
-        if (parsed.state?.tokenFrom || parsed.state?.tokenTo) return;
+    const verifiedFrom = resolveToken(tokenFrom, persistedTokenFromAddress);
+    const verifiedTo = resolveToken(tokenTo, persistedTokenToAddress);
+
+    if (verifiedFrom) {
+      if (
+        !tokenFrom ||
+        tokenFrom.address !== verifiedFrom.address ||
+        tokenFrom.symbol !== verifiedFrom.symbol ||
+        tokenFrom.decimals !== verifiedFrom.decimals ||
+        tokenFrom.logoURI !== verifiedFrom.logoURI ||
+        tokenFrom.name !== verifiedFrom.name
+      ) {
+        setTokenFrom(verifiedFrom);
       }
-    } catch {
-      // Ignore corrupt persisted swap state
+    } else if (tokenFrom || persistedTokenFromAddress) {
+      setTokenFrom(null);
     }
 
-    // Set default tokens only if no tokens are selected or persisted
-    const solToken = tokens.find((token) => token.symbol === "SOL");
+    if (verifiedTo) {
+      if (
+        !tokenTo ||
+        tokenTo.address !== verifiedTo.address ||
+        tokenTo.symbol !== verifiedTo.symbol ||
+        tokenTo.decimals !== verifiedTo.decimals ||
+        tokenTo.logoURI !== verifiedTo.logoURI ||
+        tokenTo.name !== verifiedTo.name
+      ) {
+        setTokenTo(verifiedTo);
+      }
+    } else if (tokenTo || persistedTokenToAddress) {
+      setTokenTo(null);
+    }
+
+    if (verifiedFrom || verifiedTo) return;
+
+    const solToken = tokens.find((token) => token.address === WSOL_MINT);
     const usdcToken = tokens.find((token) => token.symbol === "USDC");
 
     if (solToken && usdcToken) {
       setTokenFrom(solToken);
       setTokenTo(usdcToken);
     }
-  }, [tokens, tokenFrom, tokenTo]); // Run when tokens load or selection changes
+  }, [
+    hasHydrated,
+    tokens,
+    tokenFrom,
+    tokenTo,
+    persistedTokenFromAddress,
+    persistedTokenToAddress,
+    setTokenFrom,
+    setTokenTo,
+  ]);
 
   const isSwapDisabled =
     !connected ||

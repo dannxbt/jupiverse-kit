@@ -13,22 +13,31 @@ export interface Token {
 export interface QuoteResponse {
   inputMint: string;
   outputMint: string;
-  amount: string;
+  inAmount: string;
+  amount?: string;
   swapMode: "ExactIn" | "ExactOut";
   outAmount: string;
   slippageBps: number;
   otherAmountThreshold: string;
-  routes: any[];
+  platformFee?: {
+    amount?: string;
+    feeBps?: number;
+  } | null;
+  routePlan?: unknown[];
+  routes?: unknown[];
   contextSlot: number;
 }
 
 export interface SwapResponse {
   swapTransaction: string;
+  lastValidBlockHeight?: number;
 }
 
 export interface SwapState {
   tokenFrom: Token | null;
   tokenTo: Token | null;
+  persistedTokenFromAddress: string | null;
+  persistedTokenToAddress: string | null;
   amountFrom: string;
   amountTo: string;
   slippage: number;

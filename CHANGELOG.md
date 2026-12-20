@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.2] - 2026-12-20
+
+### Release Notes
+
+- fix: validate Jupiter quotes and swap transactions before signing
+- fix: persist swap mint addresses instead of full token objects
+- fix: encode swap amounts with integer base units
+- fix: include Token-2022 balances in the swap UI
+- fix: send the optional Jupiter API key on quote requests
+- fix: reject signed swaps that differ from the validated transaction
+- chore: bump package version for the security hardening release
+
 ## [1.2.2] - 2025-01-10
 
 ### Release Notes

@@ -1,11 +1,18 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { SwapState, SwapActions } from "../utils/interfaces";
+import {
+  clampSlippage,
+  isValidMint,
+  sanitizeAmountInput,
+  sanitizeToken,
+} from "../utils/validation";
 
-// Define the initial state of the swap store
 const initialState: SwapState = {
   tokenFrom: null,
   tokenTo: null,
+  persistedTokenFromAddress: null,
+  persistedTokenToAddress: null,
   amountFrom: "",
   amountTo: "",
   slippage: 3,
@@ -17,24 +24,61 @@ const initialState: SwapState = {
   error: null,
 };
 
+interface PersistedSwapState {
+  tokenFromAddress?: string | null;
+  tokenToAddress?: string | null;
+  tokenFrom?: { address?: string } | null;
+  tokenTo?: { address?: string } | null;
+  amountFrom?: string;
+  amountTo?: string;
+  slippage?: number;
+}
+
+function persistedAddress(
+  address: unknown,
+  legacyToken: { address?: string } | null | undefined
+): string | null {
+  if (isValidMint(address)) {
+    return address;
+  }
+  if (legacyToken && isValidMint(legacyToken.address)) {
+    return legacyToken.address;
+  }
+  return null;
+}
+
 export const useSwapStore = create<SwapState & SwapActions>()(
   persist(
     (set, get) => ({
       ...initialState,
 
-      setTokenFrom: (token) => set({ tokenFrom: token }),
-      setTokenTo: (token) => set({ tokenTo: token }),
+      setTokenFrom: (token) => {
+        const sanitized = sanitizeToken(token);
+        set({
+          tokenFrom: sanitized,
+          persistedTokenFromAddress: sanitized?.address ?? null,
+        });
+      },
+      setTokenTo: (token) => {
+        const sanitized = sanitizeToken(token);
+        set({
+          tokenTo: sanitized,
+          persistedTokenToAddress: sanitized?.address ?? null,
+        });
+      },
       setAmountFrom: (amount) => {
-        // Always set the input amount
+        if (amount !== "" && !/^\d*\.?\d*$/.test(amount)) {
+          return;
+        }
+
         set({ amountFrom: amount });
 
-        // Reset 'to' amount if 'from' amount is invalid
-        if (!amount || isNaN(parseFloat(amount))) {
+        if (!amount || amount === "." || Number(amount) <= 0) {
           set({ amountTo: "0", quoteResponse: null });
         }
       },
       setAmountTo: (amount) => set({ amountTo: amount }),
-      setSlippage: (slippage) => set({ slippage }),
+      setSlippage: (slippage) => set({ slippage: clampSlippage(slippage) }),
       setQuoteResponse: (quote) => set({ quoteResponse: quote }),
       setIsCalculating: (isCalculating) => set({ isCalculating }),
       setIsSwapping: (isSwapping) => set({ isSwapping }),
@@ -42,19 +86,20 @@ export const useSwapStore = create<SwapState & SwapActions>()(
       setIsToDialogOpen: (isOpen) => set({ isToDialogOpen: isOpen }),
       setError: (error) => {
         set({ error });
-        // Reset 'to' amount when there's an error to trigger recalculation
         if (error) {
           set({ amountTo: "", quoteResponse: null });
         }
       },
 
       reset: () => {
-        const { tokenFrom, tokenTo } = get();
+        const { tokenFrom, tokenTo, persistedTokenFromAddress, persistedTokenToAddress } =
+          get();
         set({
           ...initialState,
-          // Preserve selected tokens
           tokenFrom,
           tokenTo,
+          persistedTokenFromAddress,
+          persistedTokenToAddress,
         });
       },
 
@@ -71,6 +116,8 @@ export const useSwapStore = create<SwapState & SwapActions>()(
         set({
           tokenFrom: tokenTo,
           tokenTo: tokenFrom,
+          persistedTokenFromAddress: tokenTo?.address ?? null,
+          persistedTokenToAddress: tokenFrom?.address ?? null,
           amountFrom: amountTo,
           amountTo: amountFrom,
         });
@@ -78,18 +125,36 @@ export const useSwapStore = create<SwapState & SwapActions>()(
     }),
     {
       name: "swap-storage",
-      // Only persist tokens, amounts, and slippage
+      version: 2,
       partialize: (state) => ({
-        tokenFrom: state.tokenFrom,
-        tokenTo: state.tokenTo,
-        amountFrom: state.amountFrom,
-        amountTo: state.amountTo,
-        slippage: state.slippage,
+        tokenFromAddress: state.tokenFrom?.address ?? state.persistedTokenFromAddress,
+        tokenToAddress: state.tokenTo?.address ?? state.persistedTokenToAddress,
+        amountFrom: sanitizeAmountInput(state.amountFrom),
+        amountTo: sanitizeAmountInput(state.amountTo),
+        slippage: clampSlippage(state.slippage),
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as PersistedSwapState;
+        return {
+          ...currentState,
+          tokenFrom: null,
+          tokenTo: null,
+          persistedTokenFromAddress: persistedAddress(
+            persisted.tokenFromAddress,
+            persisted.tokenFrom
+          ),
+          persistedTokenToAddress: persistedAddress(
+            persisted.tokenToAddress,
+            persisted.tokenTo
+          ),
+          amountFrom: sanitizeAmountInput(persisted.amountFrom),
+          amountTo: sanitizeAmountInput(persisted.amountTo),
+          slippage: clampSlippage(persisted.slippage ?? currentState.slippage),
+        };
+      },
     }
   )
 );
 
-// Selector hook for better performance
 export const useSwapSelector = <T>(selector: (state: SwapState) => T) =>
   useSwapStore(selector);

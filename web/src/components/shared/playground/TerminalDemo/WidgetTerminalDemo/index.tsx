@@ -90,7 +90,10 @@ export default function WidgetTerminalDemo({
       </div>
       <WidgetTerminal
         key={key}
-        rpcUrl={process.env.NEXT_PUBLIC_RPC_URL}
+        rpcUrl={
+          process.env.NEXT_PUBLIC_RPC_URL ||
+          "https://api.mainnet-beta.solana.com"
+        }
         widgetPosition={position}
         widgetSize="default"
         onSuccess={({ txid }) => {

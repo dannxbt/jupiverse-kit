@@ -4,6 +4,7 @@ import { useSwap } from "./useSwap";
 import { useTokenBalance } from "./useTokenBalance";
 import { SquareArrowOutUpRightIcon } from "lucide-react";
 import { toast } from "sonner";
+import { fromBaseUnits, isTxSignature, slippagePercentToBps } from "../utils/validation";
 
 interface SwapOperationsConfig {
   rpcUrl: string;
@@ -126,17 +127,13 @@ export const useSwapOperations = (config: SwapOperationsConfig) => {
         const quote = await getQuote(
           tokenFrom,
           tokenTo,
-          parsedAmount,
-          slippage * 100
+          amount,
+          slippagePercentToBps(slippage)
         );
 
         if (quote) {
           setQuoteResponse(quote);
-          const outputAmount = (
-            parseInt(quote.outAmount) /
-            Math.pow(10, tokenTo.decimals)
-          ).toString();
-          setAmountTo(outputAmount);
+          setAmountTo(fromBaseUnits(quote.outAmount, tokenTo.decimals));
         }
       } catch (err) {
         const errorMessage =
@@ -296,8 +293,8 @@ export const useSwapOperations = (config: SwapOperationsConfig) => {
       const quote = await getQuote(
         tokenFrom,
         tokenTo,
-        parseFloat(amountFrom),
-        slippage * 100
+        amountFrom,
+        slippagePercentToBps(slippage)
       );
 
       if (!quote) {
@@ -305,7 +302,7 @@ export const useSwapOperations = (config: SwapOperationsConfig) => {
       }
 
       const txid = await executeSwap(quote);
-      if (!txid) {
+      if (!txid || !isTxSignature(txid)) {
         throw new Error("Failed to execute swap");
       }
 
@@ -322,7 +319,7 @@ export const useSwapOperations = (config: SwapOperationsConfig) => {
           <span className="text-xs text-black/50">
             <span className="break-words">Transaction ID:</span>
             <a
-              href={`https://solana.fm/tx/${txid}`}
+              href={`https://solana.fm/tx/${encodeURIComponent(txid)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="text-blue-500 hover:underline break-words"

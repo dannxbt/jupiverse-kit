@@ -1,21 +1,9 @@
 import React, { useState, useEffect } from "react";
 
 import { Token } from "../utils/interfaces";
+import { safeHttpUrl } from "../../utils/safeHttpUrl";
 
 import { Coins } from "lucide-react";
-
-function safeHttpUrl(url: string | undefined): string | undefined {
-  if (!url) return undefined;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.toString();
-    }
-  } catch {
-    return undefined;
-  }
-  return undefined;
-}
 
 const SwapTokenImage = ({ token }: { token: Token }) => {
   const [imgError, setImgError] = useState(false);
@@ -38,6 +26,7 @@ const SwapTokenImage = ({ token }: { token: Token }) => {
       onError={() => setImgError(true)}
       loading="lazy"
       crossOrigin="anonymous"
+      referrerPolicy="no-referrer"
     />
   );
 };
