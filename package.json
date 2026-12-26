@@ -93,7 +93,7 @@
   },
   "pnpm": {
     "overrides": {
-      "axios": "1.20.0",
+      "axios": "1.22.0",
       "bigint-buffer": "npm:four-flap-bigint-buffer@1.1.6",
       "bn.js@5": "5.2.5",
       "decode-uri-component": "0.5.1",
@@ -106,6 +106,10 @@
       "pbkdf2": "3.1.7",
       "postcss": "8.5.28",
       "postcss-selector-parser@6": "6.1.6",
+      "postcss-selector-parser@7": "7.1.8",
+      "es-toolkit": "1.53.1",
+      "css-select": "7.0.0",
+      "domutils": "4.1.2",
       "prismjs": "1.30.0",
       "protobufjs": "7.6.6",
       "semver@6": "6.3.2",
