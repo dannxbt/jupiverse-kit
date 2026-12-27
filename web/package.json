@@ -21,7 +21,7 @@
     "@vercel/speed-insights": "^1.2.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "framer-motion": "^11.16.4",
+    "framer-motion": "^15.0.3",
     "jupiverse-kit": "workspace:*",
     "lucide-react": "^0.469.0",
     "mini-svg-data-uri": "^1.4.4",
